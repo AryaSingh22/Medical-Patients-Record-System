@@ -2,8 +2,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useContracts } from "@/hooks/useContracts";
 import { getAddress, getSigner } from "@/lib/eth";
-import { hash32, sha256Hex, encryptBytes } from "@/lib/crypto";
-import { uploadBytes } from "@/lib/ipfs";
+import { hash32 } from "@/lib/crypto";
+import { createEncryptedRecord, shareWithDoctor, stopSharing } from "@/lib/recordAccess";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Input from "@/components/ui/Input";
@@ -21,6 +21,12 @@ export default function PatientDashboard() {
   const [creating, setCreating] = useState(false);
   const [records, setRecords] = useState<Array<{ recordId: bigint; cid: string }>>([]);
   const [openCreate, setOpenCreate] = useState(false);
+
+  const [doctorAddress, setDoctorAddress] = useState("");
+  const [doctorKey, setDoctorKey] = useState("");
+  const [shareDays, setShareDays] = useState("30");
+  const [sharing, setSharing] = useState(false);
+  const [shareStatus, setShareStatus] = useState("");
 
   useEffect(() => {
     (async () => {
@@ -74,32 +80,48 @@ export default function PatientDashboard() {
   }
 
   async function createRecord() {
-    if (!contracts?.recordManager || !contracts?.patientRegistry || !address) return;
     if (!recordText.trim()) return alert("Enter record text");
     setCreating(true);
     try {
-      const data = new TextEncoder().encode(recordText);
-      const enc = await encryptBytes(data);
-      const cid = await uploadBytes("record.txt", enc);
-      const sha = sha256Hex(enc);
-      const mimeTypeHash = hash32("text/plain");
-      const patient = await contracts.patientRegistry.getPatient(address);
-      const patientId: bigint = patient.patientId;
-      const tx = await contracts.recordManager.createRecord(patientId, cid, sha, mimeTypeHash);
-      const receipt = await tx.wait?.();
-      let recordId: bigint | null = null;
-      try {
-        const createdEvt = receipt?.logs?.[0];
-        recordId = (createdEvt as any)?.args?.recordId ?? 0n;
-      } catch {}
-      setRecords((prev) => [{ recordId: recordId ?? 0n, cid }, ...prev]);
+      // Encrypted in the browser; only ciphertext goes to IPFS. The wallet asks you to sign
+      // once (to unlock your encryption key) and then to confirm the transactions.
+      const res = await createEncryptedRecord(contracts, recordText);
+      setRecords((prev) => [{ recordId: res.recordId ?? 0n, cid: res.cid }, ...prev]);
       setRecordText("");
-      alert(`Uploaded to IPFS: ${cid}`);
       setOpenCreate(false);
+      const shared = res.sharedWith ? ` Shared with ${res.sharedWith} doctor(s).` : "";
+      const failed = res.shareErrors.length ? `\nCould not share with: ${res.shareErrors.join("; ")}` : "";
+      alert(`Encrypted record saved (CID ${res.cid}).${shared}${failed}`);
     } catch (e) {
       alert((e as Error).message);
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function share() {
+    setSharing(true);
+    setShareStatus("");
+    try {
+      await shareWithDoctor(contracts, doctorAddress.trim(), doctorKey.trim(), Number(shareDays));
+      setShareStatus(`Shared your records with ${doctorAddress.trim()} for ${shareDays} days.`);
+    } catch (e) {
+      setShareStatus((e as Error).message);
+    } finally {
+      setSharing(false);
+    }
+  }
+
+  async function unshare() {
+    setSharing(true);
+    setShareStatus("");
+    try {
+      await stopSharing(contracts, doctorAddress.trim());
+      setShareStatus(`Stopped sharing with ${doctorAddress.trim()}. They keep anything they already opened.`);
+    } catch (e) {
+      setShareStatus((e as Error).message);
+    } finally {
+      setSharing(false);
     }
   }
 
@@ -146,6 +168,24 @@ export default function PatientDashboard() {
                 </li>
               ))}
             </ul>
+          </Card>
+
+          <Card className="md:col-span-3">
+            <h3 className="text-lg font-semibold mb-2">Share with a doctor</h3>
+            <p className="text-sm text-slate-600 mb-3">
+              Records are encrypted before upload. Sharing gives this doctor access on-chain and a copy of every record key,
+              encrypted to their sharing key (they find it on the Clinician page). New records are shared with them automatically.
+            </p>
+            <div className="grid gap-3 md:grid-cols-3">
+              <Input label="Doctor's wallet address" value={doctorAddress} onChange={(e) => setDoctorAddress(e.target.value)} />
+              <Input label="Doctor's sharing key" placeholder="0x02..." value={doctorKey} onChange={(e) => setDoctorKey(e.target.value)} />
+              <Input label="Days of access" value={shareDays} onChange={(e) => setShareDays(e.target.value)} />
+            </div>
+            <div className="flex items-center gap-2 mt-3">
+              <Button onClick={share} disabled={sharing}>{sharing ? "Working..." : "Share records"}</Button>
+              <Button variant="outline" onClick={unshare} disabled={sharing}>Stop sharing</Button>
+            </div>
+            {shareStatus && <p className="text-sm mt-2">{shareStatus}</p>}
           </Card>
         </div>
       )}

@@ -113,6 +113,16 @@ npm run test
 - **System-wide pause switch** in case of emergency  
 - **100% auditability** via events + The Graph  
 
+### How record encryption works
+
+- Each record is encrypted in the browser with its own random AES-256-GCM key. Only the ciphertext goes to IPFS, and its SHA-256 is stored on-chain.
+- Each reader (the patient and every doctor they share with) has an encryption key pair derived from a wallet signature over a fixed message. Nothing extra is stored; the same wallet always gives the same key. Wallets that don't sign deterministically (some smart-contract wallets) can't use this.
+- Record keys are wrapped for each reader with ECIES (secp256k1 ECDH, HKDF-SHA256, AES-256-GCM) and kept in a per-reader keyring JSON on IPFS. `KeyManager.setKeyPointer(patientId, reader, keyringCid)` points at it.
+- A doctor shows their sharing key on the Clinician page. The patient enters it with the doctor's address under **Share with a doctor**, which grants `TREAT_ROLE` and re-wraps every record key for that doctor. New records are wrapped for every doctor on the share list.
+- **Stop sharing** revokes access, clears the doctor's keyring pointer and stops new records reaching them. It cannot take back records or keys the doctor already downloaded.
+- Records uploaded before encryption was added stay readable by anyone with their CID; the app marks them as unencrypted.
+- Crypto tests: `cd ocpr-web && npm test`.
+
 ---
 
 ## 🛠️ Development Workflow

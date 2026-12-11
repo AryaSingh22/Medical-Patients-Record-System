@@ -1,35 +1,14 @@
+// Matches ocpr-contracts/src/RecordManager.sol. Keep the Record tuple in the contract's field order.
 export const recordManagerAbi = [
-  { "type":"constructor", "inputs":[{"type":"address","name":"owner_"},{"type":"address","name":"pr"},{"type":"address","name":"am"}], "stateMutability":"nonpayable" },
-  { "type":"event", "name":"RecordCreated", "inputs":[
-    {"name":"recordId","type":"uint256","indexed":true},
-    {"name":"patientId","type":"uint256","indexed":true},
-    {"name":"cid","type":"string","indexed":false},
-    {"name":"sha256sum","type":"bytes32","indexed":false},
-    {"name":"version","type":"uint32","indexed":false},
-    {"name":"creator","type":"address","indexed":false}
-  ], "anonymous":false },
-  { "type":"function", "name":"createRecord", "stateMutability":"nonpayable", "inputs":[
-    {"name":"patientId","type":"uint256"},
-    {"name":"cid","type":"string"},
-    {"name":"sha256sum","type":"bytes32"},
-    {"name":"mimeTypeHash","type":"bytes32"}
-  ], "outputs":[{"type":"uint256"}] },
-  { "type":"function", "name":"updateRecord", "stateMutability":"nonpayable", "inputs":[
-    {"name":"recordId","type":"uint256"},
-    {"name":"newCid","type":"string"},
-    {"name":"newSha256sum","type":"bytes32"}
-  ], "outputs":[{"type":"uint256"}] },
-  { "type":"function", "name":"records", "stateMutability":"view", "inputs":[
-    {"name":"","type":"uint256"}
-  ], "outputs":[
-    {"name":"recordId","type":"uint256"},
-    {"name":"patientId","type":"uint256"},
-    {"name":"creator","type":"address"},
-    {"name":"cid","type":"string"},
-    {"name":"sha256sum","type":"bytes32"},
-    {"name":"createdAt","type":"uint64"},
-    {"name":"version","type":"uint32"},
-    {"name":"parentRecordId","type":"uint256"},
-    {"name":"exists","type":"bool"}
-  ] }
+  "event RecordCreated(uint256 indexed recordId, uint256 indexed patientId, string cid, bytes32 sha256sum, uint32 version, address indexed creator)",
+  "event RecordUpdated(uint256 indexed newRecordId, uint256 indexed patientId, string cid, bytes32 sha256sum, uint32 version, uint256 parentRecordId)",
+  "function createRecord(uint256 patientId, string cid, bytes32 sha256sum, bytes32 mimeTypeHash) returns (uint256)",
+  "function updateRecord(uint256 recordId, string newCid, bytes32 newSha256sum) returns (uint256)",
+  // Only the patient or someone with an unexpired TREAT grant can call this, so call it with a signer.
+  "function getRecord(uint256 recordId) view returns (tuple(uint256 recordId, uint256 patientId, uint256 parentRecordId, bytes32 sha256sum, address creator, uint64 createdAt, uint32 version, bool exists, string cid))",
+  "error ZeroAddress()",
+  "error NotPatientOwner()",
+  "error NoRecord()",
+  "error InvalidInput()",
+  "error EnforcedPause()",
 ] as const;
