@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getStorageClient } from "@/lib/server/storage";
+import { RedisWindowLimiter, UploadLimiter, redisConfigFromEnv } from "@/lib/server/rateLimit";
 import { RateLimiter, UPLOAD_AUTH_HEADER, verifyUploadAuth } from "@/lib/uploadAuth";
 
 export const runtime = "nodejs";
@@ -7,8 +8,20 @@ export const dynamic = "force-dynamic";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 // Creating a record uploads the record and one keyring per reader, so leave room for that.
-const perAddress = new RateLimiter(60, 10 * 60 * 1000);
-const perIp = new RateLimiter(120, 10 * 60 * 1000);
+const WINDOW_MS = 10 * 60 * 1000;
+const ADDRESS_LIMIT = 60;
+const IP_LIMIT = 120;
+// With UPSTASH_REDIS_REST_URL/TOKEN (or Vercel KV's KV_REST_API_URL/TOKEN) set, counts are kept
+// in Redis, so a restart or a second server instance doesn't reset them.
+const redis = redisConfigFromEnv();
+const perAddress = new UploadLimiter(
+  redis && new RedisWindowLimiter(redis, "upload-address", ADDRESS_LIMIT, WINDOW_MS),
+  new RateLimiter(ADDRESS_LIMIT, WINDOW_MS),
+);
+const perIp = new UploadLimiter(
+  redis && new RedisWindowLimiter(redis, "upload-ip", IP_LIMIT, WINDOW_MS),
+  new RateLimiter(IP_LIMIT, WINDOW_MS),
+);
 
 function clientIp(req: Request): string {
   return req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-real-ip") || "unknown";
@@ -23,7 +36,7 @@ export async function POST(req: Request) {
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: 401 });
   }
-  if (!perIp.allow(clientIp(req)) || !perAddress.allow(auth.address)) {
+  if (!(await perIp.allow(clientIp(req))) || !(await perAddress.allow(auth.address))) {
     return NextResponse.json({ error: "Too many uploads, try again in a few minutes" }, { status: 429 });
   }
 
