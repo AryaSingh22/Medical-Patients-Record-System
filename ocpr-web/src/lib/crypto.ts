@@ -43,7 +43,7 @@ export async function deriveSharedKey(privateKeyHex: string, peerPublicKeyHex: s
   const pub = hexToBytes(peerPublicKeyHex);
   const shared = secp.getSharedSecret(priv, pub, true); // compressed output
   // Use SHA-256 over shared secret to get 256-bit key material
-  const keyMaterial = await crypto.subtle.digest("SHA-256", shared.buffer.slice(1));
+  const keyMaterial = await crypto.subtle.digest("SHA-256", new Uint8Array(shared.subarray(1)));
   return crypto.subtle.importKey("raw", keyMaterial, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
 }
 
@@ -51,7 +51,7 @@ export async function deriveSharedKey(privateKeyHex: string, peerPublicKeyHex: s
 export async function encryptData(plain: Uint8Array, key: CryptoKey | null): Promise<{ iv: string; cipher: Uint8Array } | Uint8Array> {
   if (!USE_REAL_CRYPTO || !key) return plain;
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const cipherBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain);
+  const cipherBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new Uint8Array(plain));
   return { iv: bytesToHex(iv), cipher: new Uint8Array(cipherBuf) };
 }
 
@@ -60,7 +60,7 @@ export async function decryptData(input: { iv: string; cipher: Uint8Array } | Ui
   if (!USE_REAL_CRYPTO || !key) return input as Uint8Array;
   const { iv, cipher } = input as { iv: string; cipher: Uint8Array };
   const ivBytes = hexToBytes(iv);
-  const plainBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv: ivBytes }, key, cipher);
+  const plainBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv: new Uint8Array(ivBytes) }, key, new Uint8Array(cipher));
   return new Uint8Array(plainBuf);
 }
 
