@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { ethers } from "ethers";
+import addresses from "@/lib/addresses.json";
+import { RegisteredWallets, registryLookup } from "@/lib/server/registeredWallets";
 import { getStorageClient } from "@/lib/server/storage";
 import { RedisWindowLimiter, UploadLimiter, redisConfigFromEnv } from "@/lib/server/rateLimit";
 import { RateLimiter, UPLOAD_AUTH_HEADER, verifyUploadAuth } from "@/lib/uploadAuth";
@@ -23,22 +26,48 @@ const perIp = new UploadLimiter(
   new RateLimiter(IP_LIMIT, WINDOW_MS),
 );
 
+// Uploads are only for wallets registered in PatientRegistry (same address the app uses).
+const registryAddress =
+  process.env.PATIENT_REGISTRY_ADDRESS || addresses.PatientRegistry || process.env.NEXT_PUBLIC_PATIENT_REGISTRY || "";
+const rpcUrl =
+  process.env.AMOY_RPC_URL || process.env.NEXT_PUBLIC_AMOY_RPC_URL || "https://rpc-amoy.polygon.technology";
+const registered = ethers.isAddress(registryAddress)
+  ? new RegisteredWallets(registryLookup(rpcUrl, registryAddress))
+  : null;
+
 function clientIp(req: Request): string {
   return req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-real-ip") || "unknown";
 }
 
 // Uploads the request body to IPFS and returns its CID. The browser sends
 // already-encrypted bytes; the storage credentials stay on the server.
-// Each request must carry a wallet signature, so the app's storage space can't be
-// used by anyone who finds the endpoint.
+// Each request must carry a signature from a wallet registered as a patient, so the app's
+// storage space can't be used by anyone who finds the endpoint.
 export async function POST(req: Request) {
   const auth = verifyUploadAuth(req.headers.get(UPLOAD_AUTH_HEADER));
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: 401 });
   }
-  if (!(await perIp.allow(clientIp(req))) || !(await perAddress.allow(auth.address))) {
-    return NextResponse.json({ error: "Too many uploads, try again in a few minutes" }, { status: 429 });
+  const tooMany = () =>
+    NextResponse.json({ error: "Too many uploads, try again in a few minutes" }, { status: 429 });
+  if (!(await perIp.allow(clientIp(req)))) return tooMany();
+
+  if (!registered) {
+    console.error("Uploads refused: PatientRegistry address is not configured");
+    return NextResponse.json({ error: "Uploads are not available right now" }, { status: 503 });
   }
+  let isPatient: boolean;
+  try {
+    isPatient = await registered.isRegistered(auth.address);
+  } catch (err) {
+    console.error("Could not read PatientRegistry:", err);
+    return NextResponse.json({ error: "Could not check your registration, try again shortly" }, { status: 503 });
+  }
+  if (!isPatient) {
+    return NextResponse.json({ error: "Register as a patient before uploading" }, { status: 403 });
+  }
+
+  if (!(await perAddress.allow(auth.address))) return tooMany();
 
   const declared = Number(req.headers.get("content-length") ?? "0");
   if (declared > MAX_BYTES) {
