@@ -1,24 +1,18 @@
 "use client";
-import { createClient } from "@web3-storage/w3up-client";
 
-let client: any = null;
-
-async function getClient() {
-  if (client) return client;
-
-  const token = process.env.NEXT_PUBLIC_WEB3_STORAGE_TOKEN;
-  if (!token) throw new Error("Missing NEXT_PUBLIC_WEB3_STORAGE_TOKEN");
-
-  client = await createClient();
-  await client.setToken(token);
-  return client;
-}
-
+// Uploads go through this app's /api/ipfs route, which holds the storage
+// credentials on the server. Encrypt before calling this: IPFS content is public.
 export async function uploadBytes(name: string, bytes: Uint8Array): Promise<string> {
-  const client = await getClient();
-  const file = new File([bytes], name);
-  const cid = await client.uploadFile(file);
-  return cid.toString();
+  const res = await fetch("/api/ipfs", {
+    method: "POST",
+    headers: { "content-type": "application/octet-stream", "x-file-name": name },
+    body: bytes,
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || typeof body.cid !== "string") {
+    throw new Error(body.error || `Upload failed (${res.status})`);
+  }
+  return body.cid;
 }
 
 export async function uploadJSON(name: string, obj: unknown): Promise<string> {
@@ -31,4 +25,3 @@ export async function fetchCid(cid: string): Promise<Uint8Array> {
   if (!res.ok) throw new Error(`Failed to fetch CID ${cid}`);
   return new Uint8Array(await res.arrayBuffer());
 }
-
