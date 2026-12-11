@@ -6,7 +6,7 @@ export async function uploadBytes(name: string, bytes: Uint8Array): Promise<stri
   const res = await fetch("/api/ipfs", {
     method: "POST",
     headers: { "content-type": "application/octet-stream", "x-file-name": name },
-    body: bytes,
+    body: new Uint8Array(bytes),
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok || typeof body.cid !== "string") {
